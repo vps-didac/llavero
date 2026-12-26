@@ -16,35 +16,29 @@ permissions:
 
 jobs:
   test:
-    name: La imagen construye y el servicio arranca
+    name: Arranca y el registro está cerrado
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      # Aquí es donde van los tests del proyecto, si los tiene. Por ejemplo:
-      #   - uses: actions/setup-python@v7
-      #     with: { python-version: "3.11", cache: pip }
-      #   - run: pip install -r requirements-dev.txt
-      #   - run: python -m pytest -q
-
-      - name: Construir y arrancar
+      - name: Arrancar y probar que el registro está cerrado
+        env:
+          VW_DATOS: ${{ runner.temp }}/datos-ci
         run: |
-          docker build -t ci-imagen:test .
-          docker run -d --name ci-contenedor --network host ci-imagen:test
+          echo 'DOMAIN=https://ci.invalid' > secrets.env
+          mkdir -p "$VW_DATOS" && sudo chown 1001:1001 "$VW_DATOS"
+          docker compose up -d --wait --wait-timeout 90
+          code="$(curl -s -o respuesta.json -w '%{http_code}' -H 'Content-Type: application/json' \
+            -d '{"email":"prueba@ci.invalid","name":"prueba"}' \
+            http://127.0.0.1:8222/identity/accounts/register/send-verification-email)"
+          cat respuesta.json
+          test "$code" = 400
+          grep -q 'Registration not allowed' respuesta.json
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8222/admin/diagnostics)" != 200
 
-      - name: Responde al healthcheck
-        run: |
-          for i in $(seq 1 30); do
-            code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:8000/healthz || true)"
-            if [ "$code" != "000" ]; then
-              echo "El servicio responde (HTTP $code)"
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "::error::El servicio no respondió en 30 s"
-          docker logs ci-contenedor
-          exit 1
+      - name: Logs si algo falla
+        if: failure()
+        run: docker compose logs
 
   deploy:
     name: Desplegar en el VPS
