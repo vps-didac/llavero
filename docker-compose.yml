@@ -1,27 +1,31 @@
+name: vaultwarden
+
 services:
-  app:
-    build: .
-    container_name: CAMBIAME            # mismo nombre que el repo, va bien
+  vaultwarden:
+    # Versión fija: para actualizar se cambia esta línea en una PR.
+    image: vaultwarden/server:1.38.0-alpine@sha256:2a74f1a9c84a5c51a516e506628b0ceadc4b86d59612857a724f4a0f91aa9707
+    container_name: vaultwarden
     restart: unless-stopped
-
-    # host = el contenedor comparte la red del VPS y el servicio queda en
-    # 127.0.0.1:8000 / tailnet. Si prefieres aislarlo, quita esta línea y
-    # descomenta el bloque ports.
-    network_mode: host
-    # ports:
-    #   - "127.0.0.1:8000:8000"
-
+    user: "1001:1001"              # el usuario ubuntu del VPS, dueño de la carpeta de datos
+    # Solo local. Al móvil y al PC llega por Tailscale (tailscale serve), nunca
+    # por el túnel de Cloudflare.
+    ports:
+      - "127.0.0.1:${VW_PORT:-8222}:8080"
     mem_limit: 256m
-
-    environment:
-      PORT: "8000"
-
-    # Secretos: archivo sin seguimiento junto a este compose, solo en el VPS.
-    # Lo lee docker compose en el host y al contenedor solo le llegan las
-    # variables. No lo llames .env: hay librerías que auto-parsean cualquier
-    # .env que encuentren en el directorio de trabajo.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
     env_file:
-      - secrets.env
-
-    # volumes:
-    #   - /home/ubuntu/apps/datos/CAMBIAME:/datos
+      - secrets.env                # DOMAIN
+    environment:
+      ROCKET_PORT: "8080"          # sin root no se puede usar el 80
+      # Cerrado siempre, salvo que se abra a mano: VW_REGISTRO=true ./deploy.sh
+      SIGNUPS_ALLOWED: "${VW_REGISTRO:-false}"
+      INVITATIONS_ALLOWED: "false"
+      SHOW_PASSWORD_HINT: "false"
+      # Sin ADMIN_TOKEN el panel /admin queda desactivado.
+    volumes:
+      - ${VW_DATOS:-/home/ubuntu/apps/datos/vaultwarden}:/data
+    logging:
+      driver: json-file
+      options: { max-size: "2m", max-file: "3" }
